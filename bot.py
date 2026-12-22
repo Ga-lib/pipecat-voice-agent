@@ -1,5 +1,4 @@
 """Pipecat Gemini Live bot connected to a Daily room."""
-import asyncio
 import os
 from loguru import logger
 from pipecat.frames.frames import LLMRunFrame
@@ -18,7 +17,7 @@ async def run_agent(room_url: str, bot_token: str):
         api_key=os.environ["GOOGLE_API_KEY"],
         settings=GeminiLiveLLMService.Settings(
             voice=os.getenv("GEMINI_VOICE", "Aoede"),
-            model=os.getenv("GEMINI_LIVE_MODEL", "models/gemini-2.5-flash-native-audio-latest"),
+            model=os.getenv("GEMINI_LIVE_MODEL", "models/gemini-live-1"),
             system_instruction=("You are VoiceForge, a concise and thoughtful voice assistant. "
                 "Speak naturally, keep answers brief, and ask clarifying questions when needed.")
         ),
