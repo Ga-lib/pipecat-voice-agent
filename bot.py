@@ -16,7 +16,7 @@ async def run_agent(room_url: str, bot_token: str):
         room_url,
         bot_token,
         "VoiceForge",
-        DailyParams(audio_in_enabled=True, audio_out_enabled=True),
+        DailyParams(audio_in_user_tracks=True, microphone_out_enabled=True),
     )
     llm = GeminiLiveLLMService(
         api_key=os.environ["GOOGLE_API_KEY"],
