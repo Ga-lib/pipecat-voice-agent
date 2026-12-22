@@ -1,5 +1,6 @@
 import asyncio
 import hmac
+import logging
 import os
 import re
 import time
@@ -10,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from bot import run_agent
 
+logger = logging.getLogger("voiceforge")
 app = FastAPI(title="VoiceForge", version="0.2.0")
 sessions = {}
 session_lock = asyncio.Lock()
@@ -91,7 +93,7 @@ async def create_session(body: SessionRequest, x_app_password: str = Header(defa
                 sessions.pop(room_name, None)
                 asyncio.create_task(delete_room(room_name))
                 if not done_task.cancelled() and done_task.exception():
-                    app.logger if hasattr(app, "logger") else None
+                    logger.error("Voice agent task failed for room %s: %s", room_name, done_task.exception())
             task.add_done_callback(finished)
             return {"room_url": room["url"], "token": guest["token"],
                     "room_name": room_name, "expires_in": 3600}
