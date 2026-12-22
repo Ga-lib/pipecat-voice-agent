@@ -33,10 +33,10 @@ async def run_agent(room_url: str, bot_token: str):
     async def connected(_transport, client):
         logger.info("Browser participant connected: %s", client)
         await worker.queue_frames([LLMRunFrame()])
+    runner = WorkerRunner()
+    await runner.add_workers(worker)
     @transport.event_handler("on_client_disconnected")
     async def disconnected(_transport, client):
         logger.info("Browser participant disconnected: %s", client)
-        await worker.cancel()
-    runner = WorkerRunner()
-    await runner.add_workers(worker)
+        await runner.cancel()
     await runner.run()
