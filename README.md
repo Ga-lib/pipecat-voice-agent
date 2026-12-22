@@ -23,7 +23,7 @@ A browser-based voice assistant built with the open-source Pipecat framework, Ge
 - Audio is sent to the selected AI provider. Do not use this demo for confidential conversations.
 
 ## Quality checks
-GitHub Actions installs the pinned-compatible Pipecat dependency set, compiles the Python files, and imports the actual Gemini Live, Daily transport, PipelineTask, PipelineRunner, and FastAPI app modules on every push and pull request.
+GitHub Actions installs the bounded Pipecat dependency set, compiles the Python files, and imports the actual Gemini Live, Daily transport, PipelineTask, PipelineRunner, and FastAPI app modules on every push and pull request.
 
 ## Status
 Initial implementation pushed. Live deployment and end-to-end audio verification still require your Daily and Google keys plus Render setup.
