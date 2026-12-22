@@ -5,9 +5,11 @@ services:
     plan: free
     healthCheckPath: /health
     envVars:
+      - key: APP_PASSWORD
+        sync: false
       - key: GOOGLE_API_KEY
         sync: false
       - key: DAILY_API_KEY
         sync: false
       - key: GEMINI_LIVE_MODEL
-        value: models/gemini-2.5-flash-native-audio-latest
+        value: models/gemini-live-1
