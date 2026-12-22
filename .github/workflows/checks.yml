@@ -15,4 +15,4 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements.txt
       - run: python -m compileall -q .
-      - run: python -c "from pipecat.services.google.gemini_live.llm import GeminiLiveLLMService; from pipecat.transports.daily.transport import DailyTransport; from pipecat.workers.runner import WorkerRunner; print('Pipecat runtime imports OK')"
+      - run: python -c "from pipecat.services.google.gemini_live.llm import GeminiLiveLLMService; from pipecat.transports.daily.transport import DailyTransport; from pipecat.pipeline.runner import PipelineRunner; from pipecat.pipeline.task import PipelineTask, PipelineParams; from main import app; print('VoiceForge runtime imports OK')"
