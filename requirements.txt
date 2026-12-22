@@ -4,4 +4,4 @@ aiohttp>=3.10,<4
 pipecat-ai[daily,google]>=0.0.105,<1
 
 pytest>=8,<9
-httpx2>=0.1,<1
+httpx2>=2,<3
