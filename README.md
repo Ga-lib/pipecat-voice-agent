@@ -1,18 +1,25 @@
 # VoiceForge — browser voice agent with Pipecat
 
-A browser-based voice assistant built around the open-source Pipecat framework and WebRTC. It is designed to run on a remote host; the user does not install anything locally.
+A browser-based voice assistant built with the open-source Pipecat framework, Gemini Live speech-to-speech, and Daily WebRTC rooms. The backend runs remotely; the browser only needs microphone permission.
 
 ## Architecture
-- Browser UI requests a short-lived room/token from the backend.
-- Pipecat Python worker handles the real-time audio pipeline.
-- WebRTC transport connects browser and agent.
-- Provider adapters are isolated so free-tier speech/LLM providers can be changed without rewriting the pipeline.
+- FastAPI creates short-lived Daily rooms and separate bot/guest meeting tokens.
+- Pipecat joins the room as the bot participant.
+- Gemini Live handles real-time speech-to-speech conversation.
+- The browser joins using Daily's JavaScript client and streams microphone audio.
 
-## Free-tier reality
-Pipecat is open source, but a continuously available WebRTC agent still needs compute, media transport, and speech/model inference. Free tiers have quotas, cold starts, or sleep limits. Do not enter a payment method or enable paid billing to use this demo. Provider keys are configured only as server secrets.
+## Free-tier deployment
+1. Create a Daily developer account and obtain a Daily API key. Stay within its free allowance.
+2. Create a Google AI Studio API key for Gemini Live. Keep billing disabled and verify that your project has free-tier access to the selected Live model before using it.
+3. Create a Render Web Service from this repository using Docker and the Free instance. The included render.yaml defines the service.
+4. Set GOOGLE_API_KEY and DAILY_API_KEY as Render secrets. Do not add them to GitHub.
+5. Deploy and open the generated onrender.com URL. Allow microphone access and start a conversation.
 
-## Deploy
-Use a free remote Python container host if its current free allowance supports the required long-running WebRTC process; otherwise the UI can be hosted free while the voice backend remains undeployed until a genuinely free compute/transport combination is available. Set secrets in the host dashboard, never in Git.
+## Important free-tier limitations
+- Render free web services spin down after 15 minutes without inbound HTTP/WebSocket traffic and may take about a minute to wake. The browser sends periodic health requests during an active session; this uses free instance hours. The service is a prototype, not a 24/7 endpoint.
+- Gemini Live quotas and model availability vary by account and region. Do not enable billing or configure a paid fallback. If free quota is not available, the voice agent will not start.
+- Daily and Render have usage limits. This setup is not intended for production or high concurrency.
+- Audio is sent to the selected AI provider. Do not use this demo for confidential conversations.
 
 ## Status
-Initial scaffold. Browser voice requires provider credentials and a compatible remote runtime; no claim of live deployment is made yet.
+Initial implementation pushed. Live deployment and end-to-end audio verification still require your Daily and Google keys plus Render setup.
