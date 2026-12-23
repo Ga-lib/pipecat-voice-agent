@@ -1,29 +1,70 @@
-# VoiceForge — browser voice agent with Pipecat
+# VoiceForge
 
-A browser-based voice assistant built with the open-source Pipecat framework, Gemini Live speech-to-speech, and Daily WebRTC rooms. The backend runs remotely; the browser only needs microphone permission.
+[![VoiceForge checks](https://github.com/Ga-lib/pipecat-voice-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/Ga-lib/pipecat-voice-agent/actions/workflows/checks.yml)
 
-## Architecture
-- FastAPI creates short-lived Daily rooms and separate bot/guest meeting tokens.
-- Pipecat joins the room as the bot participant.
-- Gemini Live handles real-time speech-to-speech conversation.
-- The browser joins using Daily's JavaScript client and streams microphone audio.
+A voice assistant you talk to in the browser. It answers in real time, and you can interrupt it.
 
-## Free-tier deployment
-1. Create a Daily developer account and obtain a Daily API key. Stay within its free allowance and do not add a payment card.
-2. Create a Google AI Studio API key for Gemini Live. Keep billing disabled and verify that your project has free-tier access to models/gemini-live-1 before using it.
-3. Create a Render Web Service from this repository using Docker and the Free instance. The included render.yaml defines the service.
-4. Set APP_PASSWORD, GOOGLE_API_KEY and DAILY_API_KEY as Render secrets. Do not add them to GitHub.
-5. Deploy and open the generated onrender.com URL. Enter your app password, allow microphone access and start a conversation.
+![VoiceForge during a conversation](docs/screenshot.png)
 
-## Important free-tier limitations
-- Render free web services spin down after 15 minutes without inbound HTTP/WebSocket traffic and may take about a minute to wake. The browser sends periodic health requests during an active session; this uses free instance hours. The service is a prototype, not a 24/7 endpoint.
-- Gemini Live quotas and model availability vary by account and region. Do not enable billing or configure a paid fallback. If free quota is not available, the voice agent will not start.
-- Daily's published Video SDK allowance is 10,000 free participant-minutes per month. Do not add a payment card; monitor usage and stop testing before exhausting the free allowance.
-- Render and Google have their own usage limits. This setup is not intended for production or high concurrency.
-- Audio is sent to the selected AI provider. Do not use this demo for confidential conversations.
+## How it works
 
-## Quality checks
-GitHub Actions installs the bounded Pipecat dependency set, compiles the Python files, and imports the actual Gemini Live, Daily transport, PipelineTask, PipelineRunner, and FastAPI app modules on every push and pull request.
+```mermaid
+flowchart LR
+  B[Browser microphone and speaker] <-->|WebRTC| D[Private Daily room]
+  D <--> P[Pipecat pipeline on the server]
+  P <-->|speech to speech| G[Gemini Live]
+  B -->|password| F[FastAPI] --> P
+```
 
-## Status
-Initial implementation pushed. Live deployment and end-to-end audio verification still require your Daily and Google keys plus Render setup.
+| File | Purpose |
+| --- | --- |
+| `bot.py` | The Pipecat pipeline between Daily and Gemini Live |
+| `sessions.py` | Private rooms, access tokens, and the life of each conversation |
+| `security.py` | Password check and failed-attempt limit |
+| `main.py` | FastAPI routes and response headers |
+| `static/` | Interface in plain HTML, CSS and JavaScript, with a pinned copy of `daily-js` 0.96.0 |
+
+## How a session ends
+
+One conversation runs at a time, to protect the free quotas. It ends when you press End, close the tab, stay silent for two minutes, or reach the 15-minute limit. It also ends if Gemini rejects the key or the quota runs out, and the page says so. The Daily room is deleted afterwards. If that fails, Daily removes it when it expires.
+
+## Settings
+
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `APP_PASSWORD` | yes | Long and unique. Without it the API stays locked. |
+| `GOOGLE_API_KEY` | yes | From Google AI Studio. Keep billing off to stay on the free tier. |
+| `DAILY_API_KEY` | yes | From the Daily dashboard |
+| `GEMINI_LIVE_MODEL` | no | Default `models/gemini-live-1` |
+| `GEMINI_VOICE` | no | Default `Aoede` |
+| `SESSION_MAX_SECONDS` | no | Default `900`, from 60 to 3600 |
+
+## Deploy on Render (free)
+
+`render.yaml` describes a free Docker web service. In Render choose **New → Blueprint**, select this repository, and enter the three secrets when asked. Later deploys wait for the GitHub checks to pass.
+
+A free service sleeps after 15 minutes without traffic, so the first request can take about a minute. The page keeps the server awake during a conversation. `GET /health` shows `"configured": true` once the three secrets are set.
+
+## Run locally
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Linux, macOS or WSL
+pip install -r requirements-dev.txt
+cp .env.example .env                                # then fill in the values
+uvicorn main:app --env-file .env
+```
+
+`daily-python` has no Windows build, so use WSL or Docker on Windows. Browsers allow the microphone only on HTTPS or `localhost`.
+
+## Tests
+
+```bash
+ruff check . && pytest --cov=.
+```
+
+The tests run the real Pipecat pipeline and Gemini client against a local stand-in for Gemini Live. They check that the bot greets, plays audio, hears audio, and stops on time. No keys are needed. A full call through Daily and Google still needs real keys and is not part of CI.
+
+## Limits
+
+- Free quotas from Render, Daily and Google apply, and model availability can differ by country.
+- Google may use free-tier audio to improve its products. Do not use it for confidential conversations.

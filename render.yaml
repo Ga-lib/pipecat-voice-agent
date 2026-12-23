@@ -4,6 +4,7 @@ services:
     runtime: docker
     plan: free
     healthCheckPath: /health
+    autoDeployTrigger: checksPass
     envVars:
       - key: APP_PASSWORD
         sync: false
@@ -13,3 +14,5 @@ services:
         sync: false
       - key: GEMINI_LIVE_MODEL
         value: models/gemini-live-1
+      - key: SESSION_MAX_SECONDS
+        value: "900"

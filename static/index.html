@@ -1,18 +1,43 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1020"><title>VoiceForge · Talk naturally</title><style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 20%,#25365b,#0b1020 60%);color:#f3f6ff;font:16px system-ui;display:grid;place-items:center;padding:20px}.card{width:min(100%,580px);text-align:center;padding:clamp(22px,5vw,36px);background:#121b30ed;border:1px solid #334568;border-radius:26px;box-shadow:0 24px 90px #0008}h1{font-size:clamp(38px,8vw,48px);letter-spacing:-2px;margin:10px}.muted{color:#a7b5d1}.orb{width:150px;height:150px;margin:28px auto;border-radius:50%;background:radial-gradient(circle at 35% 30%,#d9e8ff,#7ca8ff 30%,#324b8b 70%,#182342);box-shadow:0 0 60px #6698ff55;display:grid;place-items:center;font-size:46px}.orb.live{animation:pulse 2s infinite}@keyframes pulse{50%{transform:scale(1.07);box-shadow:0 0 90px #6698ffaa}}input{width:min(100%,350px);padding:12px;border-radius:10px;background:#0c1426;border:1px solid #344361;color:#fff}button{border:0;border-radius:999px;padding:15px 24px;margin:6px;background:#c4dcff;color:#09152b;font-weight:800;font-size:16px;cursor:pointer}button.stop{background:#344563;color:#fff}button:disabled{opacity:.5;cursor:wait}.status{min-height:26px;color:#c0d1ef}.note{font-size:12px;color:#8799ba;line-height:1.6}
-</style></head><body><main class="card"><p class="muted">REAL-TIME CONVERSATIONAL AI</p><h1>VoiceForge</h1><p class="muted">A voice assistant powered by Pipecat + Gemini Live.</p><input id="password" type="password" autocomplete="current-password" placeholder="Private app password" /><div id="orb" class="orb">◉</div><p id="status" class="status" role="status">Ready when you are.</p><button id="start">Start conversation</button><button id="stop" class="stop" disabled>End conversation</button><p class="note">Microphone permission is required. Audio is sent to Google Gemini Live through the remote agent. Rooms expire after one hour. Your password is used only in requests.</p></main>
-<script type="module">
-import Daily from 'https://esm.sh/@daily-co/daily-js';
-let call=null,connecting=false;
-const status=document.querySelector('#status'),orb=document.querySelector('#orb'),start=document.querySelector('#start'),stop=document.querySelector('#stop'),password=document.querySelector('#password');
-function reset(message){if(call){call.destroy();call=null;}connecting=false;start.disabled=false;stop.disabled=true;orb.classList.remove('live');status.textContent=message;}
-start.onclick=async()=>{if(connecting||call)return;if(!password.value){status.textContent='Enter your app password first.';return;}connecting=true;start.disabled=true;status.textContent='Preparing a secure voice room…';let created=null;
-try{const response=await fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json','X-App-Password':password.value},body:JSON.stringify({display_name:'Guest'})});const data=await response.json();if(!response.ok)throw Error(data.detail||'Could not create session');created=Daily.createCallObject();call=created;
-created.on('joined-meeting',()=>{connecting=false;status.textContent='Connected. Start speaking.';orb.classList.add('live');stop.disabled=false;});
-created.on('left-meeting',()=>reset('Conversation ended.'));
-created.on('error',e=>{status.textContent='Voice connection error: '+(e.errorMsg||'unknown');});
-await created.join({url:data.room_url,token:data.token});await created.setLocalAudio(true);
-}catch(e){if(created){try{await created.leave();}catch{}created.destroy();call=null;}reset(e.message);}
-};
-stop.onclick=async()=>{stop.disabled=true;status.textContent='Ending conversation…';const active=call;call=null;try{if(active){await active.leave();active.destroy();}}catch{}reset('Disconnected. You can start another conversation.');};
-</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f1ead9">
+  <meta name="description" content="VoiceForge is a real-time voice assistant built with Pipecat, Gemini Live and Daily.">
+  <title>VoiceForge: talk to an AI voice agent</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main>
+    <h1>VoiceForge</h1>
+    <p class="lead">Press start, say hello, and interrupt whenever you like.</p>
+
+    <div class="stage" id="stage" data-state="idle" aria-hidden="true">
+      <div class="ring" id="agent-ring"></div>
+      <div class="core" id="user-ring"></div>
+    </div>
+
+    <p id="status" class="status" role="status">Ready</p>
+    <p id="timer" class="timer" hidden></p>
+
+    <form id="signin">
+      <label for="password">App password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button type="submit" id="start">Start talking</button>
+    </form>
+
+    <div class="controls" id="controls" hidden>
+      <button type="button" id="mute" class="quiet" aria-pressed="false">Mute</button>
+      <button type="button" id="stop">End conversation</button>
+    </div>
+
+    <p class="note">Your voice goes through Daily to Google Gemini. On the free tier Google may use it to improve its products, so keep private matters out of the conversation.</p>
+  </main>
+  <audio id="agent-audio" autoplay></audio>
+  <noscript><p>VoiceForge needs JavaScript.</p></noscript>
+  <script src="/static/vendor/daily.js"></script>
+  <script src="/static/app.js" type="module"></script>
+</body>
+</html>

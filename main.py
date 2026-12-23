@@ -1,50 +1,57 @@
+"""VoiceForge web API."""
 import asyncio
-import hmac
 import logging
 import os
-import re
-import time
-from urllib.parse import quote
-import aiohttp
-from fastapi import FastAPI, HTTPException, Header
-from fastapi.responses import HTMLResponse
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from bot import run_agent
 
+from security import require_password
+from sessions import SessionError, SessionManager, load_agent_factory
+
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("voiceforge")
-app = FastAPI(title="VoiceForge", version="0.2.0")
-sessions = {}
-session_lock = asyncio.Lock()
+
+STATIC = Path(__file__).parent / "static"
+MAX_BODY_BYTES = 10_000
+SECRETS = ("APP_PASSWORD", "GOOGLE_API_KEY", "DAILY_API_KEY")
+DAILY = "https://*.daily.co https://*.dailywebrtc.com https://*.dailywebrtc.net"
+HEADERS = {
+    "Content-Security-Policy": f"default-src 'none'; script-src 'self' {DAILY}; style-src 'self'; "
+                               "img-src 'self' data:; "
+                               f"connect-src 'self' {DAILY} {DAILY.replace('https:', 'wss:')}; media-src 'self' blob:; "
+                               "worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Strict-Transport-Security": "max-age=31536000",
+    "Cache-Control": "no-store",
+}
 
 
-def require_password(value):
-    expected = os.getenv("APP_PASSWORD")
-    if not expected:
-        raise HTTPException(503, "APP_PASSWORD is not configured on the server.")
-    if not value or not hmac.compare_digest(value, expected):
-        raise HTTPException(401, "Invalid app password.")
-
-
-async def daily_request(method, path, payload=None):
-    key = os.getenv("DAILY_API_KEY")
-    if not key:
-        raise RuntimeError("DAILY_API_KEY is not configured on the server.")
-    async with aiohttp.ClientSession() as session:
-        async with session.request(method, "https://api.daily.co/v1" + path,
-            headers={"Authorization": "Bearer " + key},
-            json=payload if payload is not None else None,
-            timeout=aiohttp.ClientTimeout(total=20)) as response:
-            data = await response.json(content_type=None)
-            if response.status >= 400:
-                raise RuntimeError(data.get("info") or data.get("error") or "Daily API request failed")
-            return data
-
-
-async def delete_room(room_name):
+async def warm_up():
     try:
-        await daily_request("DELETE", "/rooms/" + quote(room_name, safe=""))
+        await asyncio.to_thread(load_agent_factory)
     except Exception:
-        pass
+        logger.exception("The voice pipeline could not be loaded")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    app.state.sessions = SessionManager()
+    warming = asyncio.create_task(warm_up())
+    yield
+    warming.cancel()
+    await app.state.sessions.end()
+
+
+app = FastAPI(title="VoiceForge", version="1.0.0", lifespan=lifespan,
+              docs_url=None, redoc_url=None, openapi_url=None)
 
 
 class SessionRequest(BaseModel):
@@ -52,62 +59,50 @@ class SessionRequest(BaseModel):
 
 
 @app.middleware("http")
-async def security_headers(request, call_next):
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Cache-Control"] = "no-store"
+async def guard(request: Request, call_next):
+    size = request.headers.get("content-length", "0")
+    if not size.isdigit() or int(size) > MAX_BODY_BYTES or "transfer-encoding" in request.headers:
+        response = JSONResponse({"detail": "The request is too large."}, 413)
+    else:
+        response = await call_next(request)
+    response.headers.update(HEADERS)
     return response
 
 
-@app.get("/health")
-def health():
-    return {"status": "ok", "service": "voiceforge",
-            "active_sessions": sum(not task.done() for task in sessions.values())}
+@app.exception_handler(SessionError)
+async def session_error(_request, exc: SessionError):
+    return JSONResponse({"detail": str(exc)}, exc.status)
 
 
-@app.post("/api/session")
-async def create_session(body: SessionRequest, x_app_password: str = Header(default="")):
-    require_password(x_app_password)
-    if not os.getenv("GOOGLE_API_KEY") or not os.getenv("DAILY_API_KEY"):
-        raise HTTPException(503, "Server setup incomplete: add GOOGLE_API_KEY and DAILY_API_KEY as hosting secrets.")
-    async with session_lock:
-        if any(not task.done() for task in sessions.values()):
-            raise HTTPException(429, "A voice session is already active. End it before starting another.")
-        room_name = None
-        try:
-            room = await daily_request("POST", "/rooms", {"properties": {
-                "exp": int(time.time()) + 3600, "enable_chat": False,
-                "enable_screenshare": False}})
-            room_name = room["name"]
-            expiry = int(time.time()) + 3600
-            bot = await daily_request("POST", "/meeting-tokens", {"properties": {
-                "room_name": room_name, "is_owner": True, "user_name": "VoiceForge", "exp": expiry}})
-            guest_name = re.sub(r"[^A-Za-z0-9 _-]", "", body.display_name).strip()[:40] or "Guest"
-            guest = await daily_request("POST", "/meeting-tokens", {"properties": {
-                "room_name": room_name, "is_owner": False, "user_name": guest_name, "exp": expiry}})
-            task = asyncio.create_task(run_agent(room["url"], bot["token"]))
-            sessions[room_name] = task
-            def finished(done_task):
-                sessions.pop(room_name, None)
-                asyncio.create_task(delete_room(room_name))
-                if not done_task.cancelled() and done_task.exception():
-                    logger.error("Voice agent task failed for room %s: %s", room_name, done_task.exception())
-            task.add_done_callback(finished)
-            return {"room_url": room["url"], "token": guest["token"],
-                    "room_name": room_name, "expires_in": 3600}
-        except HTTPException:
-            if room_name:
-                await delete_room(room_name)
-            raise
-        except Exception as exc:
-            if room_name:
-                await delete_room(room_name)
-            raise HTTPException(502, str(exc)[:300])
-        
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health(request: Request):
+    return {"status": "ok", "service": "voiceforge", "version": app.version,
+            "configured": all(os.getenv(name) for name in SECRETS),
+            "active_sessions": int(request.app.state.sessions.active)}
 
-@app.get("/", response_class=HTMLResponse)
+
+@app.post("/api/session", dependencies=[Depends(require_password)])
+async def create_session(body: SessionRequest, request: Request):
+    missing = [name for name in SECRETS if not os.getenv(name)]
+    if missing:
+        raise HTTPException(503, f"The server still needs: {', '.join(missing)}.")
+    return await request.app.state.sessions.start(body.display_name)
+
+
+@app.get("/api/session/{room_name}", dependencies=[Depends(require_password)])
+async def session_status(room_name: str, request: Request):
+    return {"status": request.app.state.sessions.status(room_name)}
+
+
+@app.post("/api/session/{room_name}/end", dependencies=[Depends(require_password)])
+async def end_session(room_name: str, request: Request):
+    await request.app.state.sessions.end(room_name)
+    return {"status": "ended"}
+
+
+@app.api_route("/", methods=["GET", "HEAD"])
 def home():
-    with open("static/index.html", encoding="utf-8") as f:
-        return f.read()
+    return FileResponse(STATIC / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
