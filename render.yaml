@@ -14,3 +14,5 @@ services:
         value: models/gemini-live-1
       - key: SESSION_MAX_SECONDS
         value: "900"
+      - key: DEMO_DAILY_LIMIT
+        value: "20"

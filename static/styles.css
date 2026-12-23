@@ -36,6 +36,7 @@ button.quiet { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px 
 button.quiet:hover { box-shadow: inset 0 0 0 1px var(--ink); }
 button.quiet[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+#try-demo { width: 100%; margin-top: 10px; }
 .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 14px; }
 .note { color: var(--soft); font-size: .85rem; margin-top: 22px; }
 

@@ -4,7 +4,7 @@
 
 A voice assistant you talk to in the browser. It answers in real time, and you can interrupt it.
 
-**Live:** <https://voiceforge-qdk5.onrender.com> (private, needs the app password; the first load can take a minute)
+**Live:** <https://voiceforge-qdk5.onrender.com> (press **Try a one-minute demo**, no password needed; the first load can take a minute)
 
 ![VoiceForge during a conversation](docs/screenshot.png)
 
@@ -23,12 +23,17 @@ The browser sends 16 kHz microphone audio and plays the 24 kHz reply. When you i
 | `bot.py` | The Pipecat pipeline between the browser and Gemini Live |
 | `sessions.py` | Runs one conversation at a time |
 | `security.py` | Password check and failed-attempt limit |
+| `demo.py` | Daily limits for the public demo |
 | `main.py` | FastAPI routes and response headers |
 | `static/` | Interface in plain HTML, CSS and JavaScript |
 
 ## How a session ends
 
 One conversation runs at a time, to protect the free quotas. It ends when you press End, close the tab, stay silent for two minutes, or reach the 15-minute limit. It also ends if Gemini rejects the key or the quota runs out, and the page says so.
+
+## Public demo
+
+Visitors can talk for one minute without a password. To protect the free Gemini quota, each visitor gets 3 conversations a day and everyone together gets `DEMO_DAILY_LIMIT`. The counts are kept in memory, so they start again when the server restarts or wakes up. When the owner signs in, a running demo ends, so the owner never has to wait.
 
 ## Settings
 
@@ -38,6 +43,7 @@ One conversation runs at a time, to protect the free quotas. It ends when you pr
 | `GOOGLE_API_KEY` | yes | From Google AI Studio. Keep billing off to stay on the free tier. |
 | `GEMINI_LIVE_MODEL` | no | Default `models/gemini-live-1` |
 | `GEMINI_VOICE` | no | Default `Aoede` |
+| `DEMO_DAILY_LIMIT` | no | Demo conversations per day for everyone. Default `0`, which turns the demo off. |
 | `SESSION_MAX_SECONDS` | no | Default `900`, from 60 to 3600 |
 
 ## Deploy on Render (free)

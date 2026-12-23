@@ -28,17 +28,22 @@ def load_agent():
 
 class SessionManager:
     def __init__(self):
-        self.active = False
+        self.active = self.demo = False
         self._agent = self._task = None
 
-    async def talk(self, websocket, timezone):
-        """Run a conversation on an accepted WebSocket until it ends. Returns the reason."""
+    def check_free(self):
         if self.active:
-            raise SessionError("A conversation is already running. End it before you start another.")
-        self.active = True
+            raise SessionError("A conversation is already running. Try again in a minute.")
+
+    async def talk(self, websocket, timezone, demo_seconds=None):
+        """Run a conversation on an accepted WebSocket until it ends. Returns the reason."""
+        if self.demo and not demo_seconds:
+            await self._end_demo()
+        self.check_free()
+        self.active, self.demo = True, bool(demo_seconds)
         try:
             agent_class = await asyncio.to_thread(load_agent)
-            seconds = max_seconds()
+            seconds = demo_seconds or max_seconds()
             self._agent = agent_class(websocket, seconds, timezone)
             await websocket.send_json({"type": "ready", "expires_in": seconds})
             self._task = asyncio.create_task(self._agent.run())
@@ -52,8 +57,16 @@ class SessionManager:
         finally:
             if self._task and not self._task.done():
                 self._task.cancel()
-            self.active = False
+            self.active = self.demo = False
             self._agent = self._task = None
+
+    async def _end_demo(self):
+        """The owner does not have to wait for a demo visitor."""
+        await self.close()
+        for _ in range(20):
+            if not self.active:
+                return
+            await asyncio.sleep(0.1)
 
     async def close(self):
         """End the running conversation when the server shuts down."""

@@ -11,7 +11,8 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from security import password_problem
+import demo
+from security import client_id, password_problem
 from sessions import SessionError, SessionManager, load_agent
 
 logging.basicConfig(level=logging.INFO)
@@ -19,6 +20,7 @@ logger = logging.getLogger("voiceforge")
 
 STATIC = Path(__file__).parent / "static"
 SIGN_IN_SECONDS = 10
+DEMO_SECONDS = 60
 SECRETS = ("APP_PASSWORD", "GOOGLE_API_KEY")
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -48,7 +50,7 @@ async def lifespan(app):
     await app.state.sessions.close()
 
 
-app = FastAPI(title="VoiceForge", version="1.1.1", lifespan=lifespan,
+app = FastAPI(title="VoiceForge", version="1.2.0", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 
 
@@ -63,6 +65,7 @@ async def add_headers(request: Request, call_next):
 def health(request: Request):
     return {"status": "ok", "service": "voiceforge", "version": app.version,
             "configured": all(os.getenv(name) for name in SECRETS),
+            "demo": demo.demo_limit() > 0,
             "active_sessions": int(request.app.state.sessions.active)}
 
 
@@ -72,23 +75,24 @@ def same_site(websocket):
 
 
 async def sign_in(websocket):
-    """Check the first message and return the user's time zone.
+    """Check the first message. Return the user's time zone and whether this is the demo.
 
     The password is not part of the address, because it would end up in logs there.
     """
     try:
         message = await asyncio.wait_for(websocket.receive_json(), SIGN_IN_SECONDS)
-        password = message["password"]
-    except (TimeoutError, ValueError, KeyError, TypeError):
+        is_demo = message.get("demo") is True
+        password = "" if is_demo else message["password"]
+    except (TimeoutError, ValueError, KeyError, TypeError, AttributeError):
         raise SessionError("Sign in first.") from None
-    if problem := password_problem(websocket, str(password)):
+    if not is_demo and (problem := password_problem(websocket, str(password))):
         raise SessionError(problem)
     if missing := [name for name in SECRETS if not os.getenv(name)]:
         raise SessionError(f"The server still needs: {', '.join(missing)}.")
     try:
-        return ZoneInfo(str(message.get("timezone"))).key
+        return ZoneInfo(str(message.get("timezone"))).key, is_demo
     except (ZoneInfoNotFoundError, ValueError, OSError):
-        return "UTC"
+        return "UTC", is_demo
 
 
 @app.websocket("/api/talk")
@@ -98,8 +102,14 @@ async def talk(websocket: WebSocket):
         return
     await websocket.accept()
     try:
-        timezone = await sign_in(websocket)
-        ending = {"type": "ended", "reason": await websocket.app.state.sessions.talk(websocket, timezone)}
+        timezone, is_demo = await sign_in(websocket)
+        sessions = websocket.app.state.sessions
+        if is_demo:
+            sessions.check_free()  # A visitor who has to wait keeps their turn.
+            if problem := demo.counter.refuse(client_id(websocket)):
+                raise SessionError(problem)
+        reason = await sessions.talk(websocket, timezone, DEMO_SECONDS if is_demo else None)
+        ending = {"type": "ended", "reason": reason}
     except SessionError as exc:
         ending = {"type": "error", "detail": str(exc)}
     except WebSocketDisconnect:

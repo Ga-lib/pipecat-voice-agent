@@ -9,6 +9,7 @@ const ENDINGS = {
   failed: ['The agent stopped. The Gemini key may be wrong or its free quota used up.', true],
 };
 
+let demoOffered = false;
 let session = null; // The running conversation
 
 function show(text, { error = false, state } = {}) {
@@ -78,11 +79,11 @@ class Speaker {
   }
 }
 
-function connect(password) {
+function connect(credentials) {
   const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/talk`);
   socket.binaryType = 'arraybuffer';
   const { timeZone: timezone } = Intl.DateTimeFormat().resolvedOptions();
-  socket.addEventListener('open', () => socket.send(JSON.stringify({ password, timezone })));
+  socket.addEventListener('open', () => socket.send(JSON.stringify({ ...credentials, timezone })));
   return socket;
 }
 
@@ -95,7 +96,7 @@ function goLive(expiresIn) {
   session.live = true;
   session.endsAt = Date.now() + expiresIn * 1000;
   $('password').value = '';
-  $('signin').hidden = true;
+  $('signin').hidden = $('try-demo').hidden = true;
   $('controls').hidden = $('timer').hidden = false;
   $('stop').focus();
   session.timers = [
@@ -120,7 +121,8 @@ function finish(text, error = false) {
   setLevel('agent-ring', 0, 0);
   setLevel('user-ring', 0, 0);
   $('signin').hidden = false;
-  $('start').disabled = false;
+  $('try-demo').hidden = !demoOffered;
+  $('start').disabled = $('try-demo').disabled = false;
   $('controls').hidden = $('timer').hidden = true;
   $('mute').setAttribute('aria-pressed', 'false');
   $('mute').textContent = 'Mute';
@@ -146,7 +148,7 @@ function sendAudio(current, { data }) {
   setLevel('user-ring', loudness(new Int16Array(data), 32768), 0.9);
 }
 
-async function begin(password) {
+async function begin(credentials) {
   show('Waiting for your microphone…', { state: 'connecting' });
   // Created during the click, because browsers only allow sound after one.
   const context = new AudioContext();
@@ -167,23 +169,34 @@ async function begin(password) {
   new MediaStreamAudioSourceNode(context, { mediaStream: stream }).connect(capture);
 
   show('Connecting. A sleeping server can take a minute to wake up.');
-  current.socket = connect(password);
+  current.socket = connect(credentials);
   current.socket.addEventListener('message', (event) => handleMessage(current, event));
   current.socket.addEventListener('close', () => {
     if (session === current) finish(current.live ? 'The connection was lost.' : 'Could not connect to the server. Try again.', true);
   });
 }
 
-$('signin').addEventListener('submit', async (event) => {
+fetch('/health').then((response) => response.json()).then(({ demo }) => {
+  demoOffered = demo;
+  $('try-demo').hidden = !demo || Boolean(session);
+}).catch(() => {});
+
+$('signin').addEventListener('submit', (event) => {
   event.preventDefault();
+  start({ password: $('password').value });
+});
+
+$('try-demo').addEventListener('click', () => start({ demo: true }));
+
+async function start(credentials) {
   if (session) return;
-  $('start').disabled = true;
+  $('start').disabled = $('try-demo').disabled = true;
   try {
-    await begin($('password').value);
+    await begin(credentials);
   } catch (error) {
     finish(error.message || 'Could not start the conversation.', true);
   }
-});
+}
 
 $('stop').addEventListener('click', () => finish('Conversation ended.'));
 
