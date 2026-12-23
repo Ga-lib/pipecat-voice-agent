@@ -5,6 +5,7 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -47,7 +48,7 @@ async def lifespan(app):
     await app.state.sessions.close()
 
 
-app = FastAPI(title="VoiceForge", version="1.1.0", lifespan=lifespan,
+app = FastAPI(title="VoiceForge", version="1.1.1", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 
 
@@ -71,7 +72,10 @@ def same_site(websocket):
 
 
 async def sign_in(websocket):
-    """The password is the first message. In the address it would end up in logs."""
+    """Check the first message and return the user's time zone.
+
+    The password is not part of the address, because it would end up in logs there.
+    """
     try:
         message = await asyncio.wait_for(websocket.receive_json(), SIGN_IN_SECONDS)
         password = message["password"]
@@ -81,6 +85,10 @@ async def sign_in(websocket):
         raise SessionError(problem)
     if missing := [name for name in SECRETS if not os.getenv(name)]:
         raise SessionError(f"The server still needs: {', '.join(missing)}.")
+    try:
+        return ZoneInfo(str(message.get("timezone"))).key
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return "UTC"
 
 
 @app.websocket("/api/talk")
@@ -90,8 +98,8 @@ async def talk(websocket: WebSocket):
         return
     await websocket.accept()
     try:
-        await sign_in(websocket)
-        ending = {"type": "ended", "reason": await websocket.app.state.sessions.talk(websocket)}
+        timezone = await sign_in(websocket)
+        ending = {"type": "ended", "reason": await websocket.app.state.sessions.talk(websocket, timezone)}
     except SessionError as exc:
         ending = {"type": "error", "detail": str(exc)}
     except WebSocketDisconnect:

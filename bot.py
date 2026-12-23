@@ -2,6 +2,9 @@
 import asyncio
 import json
 import os
+import sys
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from loguru import logger
 from pipecat.frames.frames import (
@@ -19,12 +22,17 @@ from pipecat.services.google.gemini_live.llm import GeminiLiveLLMService
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
 from pipecat.workers.runner import WorkerRunner
 
+# Pipecat's debug messages contain everything the user says. Keep that out of the server logs.
+logger.remove()
+logger.add(sys.stderr, level="INFO")
+
 MIC_RATE = 16000
 SPEAKER_RATE = 24000
 IDLE_SECONDS = 120
 SYSTEM = (
     "You are VoiceForge, a friendly voice assistant. Your words are spoken aloud, so use short, natural "
-    "sentences and no lists or symbols. Ask one question at a time when something is unclear."
+    "sentences and no lists or symbols. Ask one question at a time when something is unclear. "
+    "It is {now} where the user is."
 )
 GREETING = "Greet the user in one short sentence and ask how you can help."
 
@@ -58,14 +66,15 @@ class OpenSocket:
         pass
 
 
-def create_llm(http_options=None):
+def create_llm(timezone, http_options=None):
+    now = datetime.now(ZoneInfo(timezone)).strftime("%A, %d %B %Y, %H:%M")
     return GeminiLiveLLMService(
         api_key=os.environ["GOOGLE_API_KEY"],
         http_options=http_options,
         settings=GeminiLiveLLMService.Settings(
             model=os.getenv("GEMINI_LIVE_MODEL", "models/gemini-live-1"),
             voice=os.getenv("GEMINI_VOICE", "Aoede"),
-            system_instruction=SYSTEM,
+            system_instruction=SYSTEM.format(now=now),
         ),
     )
 
@@ -73,7 +82,7 @@ def create_llm(http_options=None):
 class VoiceAgent:
     """One conversation. It ends when the user leaves, on silence, at the time limit or on stop()."""
 
-    def __init__(self, websocket, max_seconds, llm=None):
+    def __init__(self, websocket, max_seconds, timezone):
         self._stopped = False
         self._max_seconds = max_seconds
         self.reason = "ended"
@@ -83,7 +92,7 @@ class VoiceAgent:
         context = LLMContext()
         user, assistant = LLMContextAggregatorPair(context)
         self._worker = PipelineWorker(
-            Pipeline([transport.input(), user, llm or create_llm(), transport.output(), assistant]),
+            Pipeline([transport.input(), user, create_llm(timezone), transport.output(), assistant]),
             params=PipelineParams(audio_in_sample_rate=MIC_RATE, audio_out_sample_rate=SPEAKER_RATE),
             enable_rtvi=False,
             idle_timeout_secs=IDLE_SECONDS,

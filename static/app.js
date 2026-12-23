@@ -81,7 +81,8 @@ class Speaker {
 function connect(password) {
   const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/talk`);
   socket.binaryType = 'arraybuffer';
-  socket.addEventListener('open', () => socket.send(JSON.stringify({ password })));
+  const { timeZone: timezone } = Intl.DateTimeFormat().resolvedOptions();
+  socket.addEventListener('open', () => socket.send(JSON.stringify({ password, timezone })));
   return socket;
 }
 

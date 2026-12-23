@@ -69,6 +69,7 @@ The tests start the real server, pipeline and Gemini client, and talk to them ov
 
 - The password is sent as the first message, not in the address, so it does not end up in logs.
 - Only this site's own page can open the voice connection.
+- What you say is not written to the server logs.
 - Eight wrong passwords from one address block it for five minutes.
 
 ## Limits

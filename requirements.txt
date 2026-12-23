@@ -1,5 +1,6 @@
 fastapi>=0.136,<1
 uvicorn>=0.50,<1
 websockets>=14,<18
+tzdata>=2025.2
 # Pinned: the bot depends on this release's worker API and Gemini Live 1 support.
 pipecat-ai[google]==1.19.0

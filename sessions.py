@@ -31,7 +31,7 @@ class SessionManager:
         self.active = False
         self._agent = self._task = None
 
-    async def talk(self, websocket):
+    async def talk(self, websocket, timezone):
         """Run a conversation on an accepted WebSocket until it ends. Returns the reason."""
         if self.active:
             raise SessionError("A conversation is already running. End it before you start another.")
@@ -39,7 +39,7 @@ class SessionManager:
         try:
             agent_class = await asyncio.to_thread(load_agent)
             seconds = max_seconds()
-            self._agent = agent_class(websocket, seconds)
+            self._agent = agent_class(websocket, seconds, timezone)
             await websocket.send_json({"type": "ready", "expires_in": seconds})
             self._task = asyncio.create_task(self._agent.run())
             await asyncio.wait([self._task])

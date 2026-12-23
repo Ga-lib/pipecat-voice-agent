@@ -3,6 +3,8 @@ import asyncio
 import base64
 import json
 import socket as sockets
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 import uvicorn
@@ -56,7 +58,7 @@ async def gemini(monkeypatch):
     async with serve(server, "127.0.0.1", 0) as listener:
         options = HttpOptions(base_url=f"http://127.0.0.1:{listener.sockets[0].getsockname()[1]}")
         original = bot.create_llm
-        monkeypatch.setattr(bot, "create_llm", lambda: original(options))
+        monkeypatch.setattr(bot, "create_llm", lambda timezone: original(timezone, options))
         yield server
 
 
@@ -75,7 +77,7 @@ async def app_url():
 
 async def start(url):
     socket = await connect(f"ws://{url}/api/talk", origin=f"http://{url}")
-    await socket.send(json.dumps({"password": "test-password"}))
+    await socket.send(json.dumps({"password": "test-password", "timezone": "Asia/Dhaka"}))
     assert json.loads(await socket.recv())["type"] == "ready"
     return socket
 
@@ -106,6 +108,7 @@ async def test_conversation_greets_listens_and_ends_when_the_user_leaves(gemini,
             await asyncio.sleep(0.02)
         assert "16000" in gemini.audio_mime
         assert gemini.setup["model"] == "models/gemini-live-1" and "VoiceForge" in json.dumps(gemini.setup)
+        assert datetime.now(ZoneInfo("Asia/Dhaka")).strftime("%d %B %Y") in json.dumps(gemini.setup)
         await socket.close()
         await wait_until_free()
 
@@ -166,3 +169,7 @@ async def test_serializer_ignores_what_it_does_not_know():
     assert await browser.serialize(OutputAudioRawFrame(b"\1\0", 24000, 1)) == [b"\1\0"]
     assert await browser.serialize(TextFrame("x")) == []
     assert json.loads((await browser.serialize(InterruptionFrame()))[0]) == {"type": "interrupt"}
+
+
+def test_debug_messages_with_transcripts_are_not_logged():
+    assert [handler.levelno for handler in bot.logger._core.handlers.values()] == [bot.logger.level("INFO").no]

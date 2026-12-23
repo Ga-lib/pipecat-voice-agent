@@ -14,7 +14,10 @@ class FakeAgent:
     crash = stubborn = False
     reason = "ended"
 
-    def __init__(self, websocket, max_seconds):
+    zones = []
+
+    def __init__(self, websocket, max_seconds, timezone):
+        self.zones.append(timezone)
         self.done = asyncio.Event()
 
     async def run(self):
@@ -110,7 +113,7 @@ async def test_shutdown_ends_the_conversation(monkeypatch, stubborn):
     monkeypatch.setattr(FakeAgent, "stubborn", stubborn)
     manager = sessions.SessionManager()
     await manager.close()
-    talking = asyncio.create_task(manager.talk(Socket()))
+    talking = asyncio.create_task(manager.talk(Socket(), "UTC"))
     while manager._task is None:
         await asyncio.sleep(0.01)
     await manager.close()
@@ -123,3 +126,17 @@ async def test_shutdown_ends_the_conversation(monkeypatch, stubborn):
 def test_time_limit_is_bounded(monkeypatch, value, expected):
     monkeypatch.setenv("SESSION_MAX_SECONDS", value)
     assert sessions.max_seconds() == expected
+
+
+@pytest.mark.parametrize("sent,used", [
+    ('"Asia/Dhaka"', "Asia/Dhaka"),
+    ('"Mars/Base"', "UTC"),
+    ('"../../etc/passwd"', "UTC"),
+    ("null", "UTC"),
+    ('""', "UTC"),
+])
+def test_time_zone_comes_from_the_browser(client, monkeypatch, sent, used):
+    monkeypatch.setattr(FakeAgent, "crash", True)
+    monkeypatch.setattr(FakeAgent, "zones", [])
+    first_answer(client, f'{{"password": "test-password", "timezone": {sent}}}')
+    assert FakeAgent.zones == [used]
