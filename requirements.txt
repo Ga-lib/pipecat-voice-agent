@@ -1,6 +1,5 @@
 fastapi>=0.136,<1
 uvicorn>=0.50,<1
-aiohttp>=3.13,<4
-pydantic>=2.8,<3
+websockets>=14,<18
 # Pinned: the bot depends on this release's worker API and Gemini Live 1 support.
-pipecat-ai[daily,google]==1.19.0
+pipecat-ai[google]==1.19.0

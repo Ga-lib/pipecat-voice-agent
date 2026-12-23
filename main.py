@@ -4,27 +4,24 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
 
-from security import require_password
-from sessions import SessionError, SessionManager, load_agent_factory
+from security import password_problem
+from sessions import SessionError, SessionManager, load_agent
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("voiceforge")
 
 STATIC = Path(__file__).parent / "static"
-MAX_BODY_BYTES = 10_000
-SECRETS = ("APP_PASSWORD", "GOOGLE_API_KEY", "DAILY_API_KEY")
-DAILY = "https://*.daily.co https://*.dailywebrtc.com https://*.dailywebrtc.net"
+SIGN_IN_SECONDS = 10
+SECRETS = ("APP_PASSWORD", "GOOGLE_API_KEY")
 HEADERS = {
-    "Content-Security-Policy": f"default-src 'none'; script-src 'self' {DAILY}; style-src 'self'; "
-                               "img-src 'self' data:; "
-                               f"connect-src 'self' {DAILY} {DAILY.replace('https:', 'wss:')}; media-src 'self' blob:; "
-                               "worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                               "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -36,7 +33,7 @@ HEADERS = {
 
 async def warm_up():
     try:
-        await asyncio.to_thread(load_agent_factory)
+        await asyncio.to_thread(load_agent)
     except Exception:
         logger.exception("The voice pipeline could not be loaded")
 
@@ -47,31 +44,18 @@ async def lifespan(app):
     warming = asyncio.create_task(warm_up())
     yield
     warming.cancel()
-    await app.state.sessions.end()
+    await app.state.sessions.close()
 
 
-app = FastAPI(title="VoiceForge", version="1.0.0", lifespan=lifespan,
+app = FastAPI(title="VoiceForge", version="1.1.0", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 
 
-class SessionRequest(BaseModel):
-    display_name: str = Field(default="Guest", max_length=40)
-
-
 @app.middleware("http")
-async def guard(request: Request, call_next):
-    size = request.headers.get("content-length", "0")
-    if not size.isdigit() or int(size) > MAX_BODY_BYTES or "transfer-encoding" in request.headers:
-        response = JSONResponse({"detail": "The request is too large."}, 413)
-    else:
-        response = await call_next(request)
+async def add_headers(request: Request, call_next):
+    response = await call_next(request)
     response.headers.update(HEADERS)
     return response
-
-
-@app.exception_handler(SessionError)
-async def session_error(_request, exc: SessionError):
-    return JSONResponse({"detail": str(exc)}, exc.status)
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])
@@ -81,23 +65,42 @@ def health(request: Request):
             "active_sessions": int(request.app.state.sessions.active)}
 
 
-@app.post("/api/session", dependencies=[Depends(require_password)])
-async def create_session(body: SessionRequest, request: Request):
-    missing = [name for name in SECRETS if not os.getenv(name)]
-    if missing:
-        raise HTTPException(503, f"The server still needs: {', '.join(missing)}.")
-    return await request.app.state.sessions.start(body.display_name)
+def same_site(websocket):
+    """Browsers let any page open a WebSocket, so only accept our own page."""
+    return urlsplit(websocket.headers.get("origin", "")).netloc == websocket.headers.get("host")
 
 
-@app.get("/api/session/{room_name}", dependencies=[Depends(require_password)])
-async def session_status(room_name: str, request: Request):
-    return {"status": request.app.state.sessions.status(room_name)}
+async def sign_in(websocket):
+    """The password is the first message. In the address it would end up in logs."""
+    try:
+        message = await asyncio.wait_for(websocket.receive_json(), SIGN_IN_SECONDS)
+        password = message["password"]
+    except (TimeoutError, ValueError, KeyError, TypeError):
+        raise SessionError("Sign in first.") from None
+    if problem := password_problem(websocket, str(password)):
+        raise SessionError(problem)
+    if missing := [name for name in SECRETS if not os.getenv(name)]:
+        raise SessionError(f"The server still needs: {', '.join(missing)}.")
 
 
-@app.post("/api/session/{room_name}/end", dependencies=[Depends(require_password)])
-async def end_session(room_name: str, request: Request):
-    await request.app.state.sessions.end(room_name)
-    return {"status": "ended"}
+@app.websocket("/api/talk")
+async def talk(websocket: WebSocket):
+    if not same_site(websocket):
+        await websocket.close(1008)
+        return
+    await websocket.accept()
+    try:
+        await sign_in(websocket)
+        ending = {"type": "ended", "reason": await websocket.app.state.sessions.talk(websocket)}
+    except SessionError as exc:
+        ending = {"type": "error", "detail": str(exc)}
+    except WebSocketDisconnect:
+        return
+    try:
+        await websocket.send_json(ending)
+        await websocket.close()
+    except (RuntimeError, WebSocketDisconnect):
+        pass  # The browser has already gone.
 
 
 @app.api_route("/", methods=["GET", "HEAD"])

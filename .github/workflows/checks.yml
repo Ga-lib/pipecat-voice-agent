@@ -37,7 +37,7 @@ jobs:
           docker run -d --name app --memory 512m -p 8000:8000 voiceforge
           curl --retry 30 --retry-delay 1 --retry-all-errors -fsS http://localhost:8000/health
           curl -fsS http://localhost:8000/ | grep -q VoiceForge
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/session/x)" = 503
+          curl -fsS http://localhost:8000/health | grep -q '"configured":false'
           test "$(docker exec app id -u)" != 0
           docker exec app python -c "import bot"
           test "$(docker inspect -f '{{.State.OOMKilled}}' app)" = false

@@ -10,8 +10,6 @@ services:
         sync: false
       - key: GOOGLE_API_KEY
         sync: false
-      - key: DAILY_API_KEY
-        sync: false
       - key: GEMINI_LIVE_MODEL
         value: models/gemini-live-1
       - key: SESSION_MAX_SECONDS

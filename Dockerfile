@@ -7,4 +7,4 @@ COPY . .
 RUN useradd --system --uid 10001 app
 USER app
 EXPOSE 8000
-CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT} --no-server-header"]
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT} --no-server-header --ws-max-size 65536"]

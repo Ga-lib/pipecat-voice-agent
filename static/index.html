@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f1ead9">
-  <meta name="description" content="VoiceForge is a real-time voice assistant built with Pipecat, Gemini Live and Daily.">
+  <meta name="description" content="VoiceForge is a real-time voice assistant built with Pipecat and Gemini Live.">
   <title>VoiceForge: talk to an AI voice agent</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/styles.css">
@@ -33,11 +33,9 @@
       <button type="button" id="stop">End conversation</button>
     </div>
 
-    <p class="note">Your voice goes through Daily to Google Gemini. On the free tier Google may use it to improve its products, so keep private matters out of the conversation.</p>
+    <p class="note">Your voice goes through this server to Google Gemini. On the free tier Google may use it to improve its products, so keep private matters out of the conversation.</p>
   </main>
-  <audio id="agent-audio" autoplay></audio>
   <noscript><p>VoiceForge needs JavaScript.</p></noscript>
-  <script src="/static/vendor/daily.js"></script>
   <script src="/static/app.js" type="module"></script>
 </body>
 </html>
