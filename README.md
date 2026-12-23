@@ -48,13 +48,13 @@ A free service sleeps after 15 minutes without traffic, so the first request can
 ## Run locally
 
 ```bash
-python -m venv .venv && source .venv/bin/activate   # Linux, macOS or WSL
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 cp .env.example .env                                # then fill in the values
 uvicorn main:app --env-file .env
 ```
 
-`daily-python` has no Windows build, so use WSL or Docker on Windows. Browsers allow the microphone only on HTTPS or `localhost`.
+Browsers allow the microphone only on HTTPS or `localhost`.
 
 ## Tests
 
