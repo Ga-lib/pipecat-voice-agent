@@ -4,6 +4,8 @@
 
 A voice assistant you talk to in the browser. It answers in real time, and you can interrupt it.
 
+**Live:** <https://voiceforge-qdk5.onrender.com> (private, needs the app password; the first load can take a minute)
+
 ![VoiceForge during a conversation](docs/screenshot.png)
 
 ## How it works
