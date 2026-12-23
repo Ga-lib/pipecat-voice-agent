@@ -78,3 +78,7 @@ The tests start the real server, pipeline and Gemini client, and talk to them ov
 - Headphones give the best result, because the browser has to remove the agent's voice from your microphone.
 - Free quotas from Render and Google apply, and model availability can differ by country.
 - Google may use free-tier audio to improve its products. Do not use it for confidential conversations.
+
+## License
+
+[MIT](LICENSE)
